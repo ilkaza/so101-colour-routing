@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.env
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Training outputs and checkpoints
+outputs/
+checkpoints/
+
+# Local datasets
+data/
+datasets/
+
+# Large media
+*.mp4
+*.mov
+*.avi
+
+# Logs
+*.log
+logs/

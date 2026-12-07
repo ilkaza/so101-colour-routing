@@ -1,0 +1,81 @@
+diff --git a/src/lerobot/rollout/strategies/core.py b/src/lerobot/rollout/strategies/core.py
+index 460ad12e..4bd3eed7 100644
+--- a/src/lerobot/rollout/strategies/core.py
++++ b/src/lerobot/rollout/strategies/core.py
+@@ -18,6 +18,7 @@ from __future__ import annotations
+ 
+ import abc
+ import logging
++import os
+ import time
+ from typing import TYPE_CHECKING
+ 
+@@ -267,6 +268,61 @@ def estimate_max_episode_seconds(
+ # ---------------------------------------------------------------------------
+ 
+ 
++
++_ACTION_FILTER_STATE: dict[str, float] | None = None
++
++
++def _filter_robot_command(command: dict) -> dict:
++    """Optionally apply EMA smoothing and a small deadband."""
++
++    global _ACTION_FILTER_STATE
++
++    alpha_text = os.getenv("LEROBOT_ACTION_EMA_ALPHA")
++
++    # Filtering is completely disabled unless this variable is set.
++    if alpha_text is None:
++        return command
++
++    alpha = float(alpha_text)
++    deadband = float(os.getenv("LEROBOT_ACTION_DEADBAND", "0"))
++    filter_gripper = os.getenv("LEROBOT_FILTER_GRIPPER", "0") == "1"
++
++    if not 0 < alpha <= 1:
++        raise ValueError(
++            "LEROBOT_ACTION_EMA_ALPHA must be greater than 0 "
++            "and no greater than 1."
++        )
++
++    filtered = {}
++
++    if _ACTION_FILTER_STATE is None:
++        _ACTION_FILTER_STATE = {
++            key: float(value)
++            for key, value in command.items()
++        }
++        return dict(_ACTION_FILTER_STATE)
++
++    for key, value in command.items():
++        current = float(value)
++
++        # Avoid slowing the opening/closing of the gripper by default.
++        if "gripper" in key.lower() and not filter_gripper:
++            filtered[key] = current
++            continue
++
++        previous = _ACTION_FILTER_STATE.get(key, current)
++
++        if abs(current - previous) < deadband:
++            result = previous
++        else:
++            result = previous + alpha * (current - previous)
++
++        filtered[key] = result
++
++    _ACTION_FILTER_STATE = dict(filtered)
++    return filtered
++
++
+ def send_next_action(
+     obs_processed: dict,
+     obs_raw: dict,
+@@ -301,5 +357,6 @@ def send_next_action(
+         raise ValueError(f"Interpolated tensor length ({len(interp)}) != action keys ({len(ordered_keys)})")
+     action_dict = {k: interp[i].item() for i, k in enumerate(ordered_keys)}
+     processed = ctx.processors.robot_action_processor((action_dict, obs_raw))
++    processed = _filter_robot_command(processed)
+     ctx.hardware.robot_wrapper.send_action(processed)
+     return action_dict
